@@ -1,4 +1,4 @@
-import time, re
+import re
 from playwright.sync_api import sync_playwright
 
 def run_playwright(url, term, subject, class_name, lecture=None, discussion=None):
@@ -12,7 +12,6 @@ def run_playwright(url, term, subject, class_name, lecture=None, discussion=None
             page.goto(url)
             # Fetch the class data 
             page.get_by_role("combobox", name="Term:").select_option(label=term)
-            time.sleep(1)
             page.get_by_role(
                 'combobox',
                 name='Enter Subject Area (Required)').fill(subject)
@@ -20,7 +19,6 @@ def run_playwright(url, term, subject, class_name, lecture=None, discussion=None
                 'option', name=subject).click()
             page.get_by_role(
                 'button', name='Go').click()
-            time.sleep(1)
             page.get_by_role(
                 'button', name=class_name).click()
             # If Lecture, Discussion is specified
@@ -29,7 +27,7 @@ def run_playwright(url, term, subject, class_name, lecture=None, discussion=None
                 lecture_link = page.locator('.sectionColumn a').filter(has_text=re.compile(rf'^Lec {re.escape(str(lecture))}$'))
                 lecture_div = page.locator('.data_row.primary-row').filter(has=lecture_link)
                 # Handle exceptions if specified lecture not locatable
-                lecture_div.wait_for(state='attached', timeout=15000)
+                lecture_div.wait_for(state='visible', timeout=15000)
                 # Fetches the inner text corresponding to the exact lecture
                 lecture_num = lecture_div.locator('.sectionColumn .hide-small').inner_text()
                 status_text = lecture_div.locator('.statusColumn p').inner_text()
@@ -42,7 +40,6 @@ def run_playwright(url, term, subject, class_name, lecture=None, discussion=None
                 page.get_by_role(
                 'link', name=lecture)
                 status = False if page.get_by_role('paragraph', name='Closed') else True
-            time.sleep(1)
             page.close()
             return status
 
@@ -60,4 +57,5 @@ def main():
     else:
         print(SUBJECT + ' ' + CLASS_NAME + ' is currently unavailable for enrollment.')
 
-main()
+if __name__ == "__main__":
+    main()
