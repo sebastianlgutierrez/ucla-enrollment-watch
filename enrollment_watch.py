@@ -1,7 +1,9 @@
 import re
 from playwright.sync_api import sync_playwright
 
-def run_playwright(url, term, subject, class_name, lecture=None, discussion=None):
+# Objective: Return True if specified lecture or course is open for enrollment
+# Return False if specified lecture or course is closed for enrollment
+def run_playwright(url, term, subject, course, lecture=None, discussion=None):
     with sync_playwright() as playwright:
         with playwright.chromium.launch(headless=False) as browser:
             # Load the schedule of classes page
@@ -10,8 +12,9 @@ def run_playwright(url, term, subject, class_name, lecture=None, discussion=None
                 viewport={'width': 1280, 'height': 720}
             )
             page.goto(url)
+
             # Fetch the class data 
-            page.get_by_role("combobox", name="Term:").select_option(label=term)
+            page.get_by_role('combobox', name='Term:').select_option(label=term)
             page.get_by_role(
                 'combobox',
                 name='Enter Subject Area (Required)').fill(subject)
@@ -19,27 +22,37 @@ def run_playwright(url, term, subject, class_name, lecture=None, discussion=None
                 'option', name=subject).click()
             page.get_by_role(
                 'button', name='Go').click()
-            page.get_by_role(
-                'button', name=class_name).click()
-            # If Lecture, Discussion is specified
-            if lecture is not None:
-                # Select the exact lecture from the divs
-                lecture_link = page.locator('.sectionColumn a').filter(has_text=re.compile(rf'^Lec {re.escape(str(lecture))}$'))
-                lecture_div = page.locator('.data_row.primary-row').filter(has=lecture_link)
-                # Handle exceptions if specified lecture not locatable
-                lecture_div.wait_for(state='visible', timeout=15000)
-                # Fetches the inner text corresponding to the exact lecture
-                lecture_num = lecture_div.locator('.sectionColumn .hide-small').inner_text()
-                status_text = lecture_div.locator('.statusColumn p').inner_text()
+            
+            # Extract the course's details from its wrapper
+            course_button = page.get_by_role(
+                'button', name=re.compile(rf'^{re.escape(course)}\s+-'))
+            button_id = course_button.get_attribute('id')
+            if not button_id:
+                raise ValueError(f'Course button ID for {course} not found')
+            # Extract the child (lecture) elements from course wrapper
+            children_id = button_id.removesuffix('-title') + '-children'
+            course_button.click()
+            course_div = page.locator(f'div#{children_id}')
+            lecture_rows = course_div.locator('.data_row.primary-row')
+            lecture_rows.first.wait_for(state='visible', timeout=15000)
 
-                print(lecture_num)
-                print(status_text)
-                
-                status = status_text.strip().startswith('Open')
-            else:
-                page.get_by_role(
-                'link', name=lecture)
-                status = False if page.get_by_role('paragraph', name='Closed') else True
+            # Determine lecture or course availability based on lecture rows
+            status = False
+            for row in lecture_rows.all():
+                lecture_num = row.locator('.sectionColumn .hide-small').inner_text().strip()
+                status_text = row.locator('.statusColumn p').inner_text().strip()
+                # If lecture is specified, check only matching lecture
+                if lecture is not None:
+                    if lecture_num == f'Lec {lecture}':
+                        status = status_text.strip().startswith('Open')
+                        break
+                    else:
+                        continue
+                # Otherwise, update status based on any open lecture
+                if status_text.strip().startswith('Open'):
+                    status = True
+                    break
+
             page.close()
             return status
 
@@ -48,14 +61,18 @@ def main():
     URL = 'https://sa.ucla.edu/ro/public/soc'
     TERM = 'Winter 2027'
     SUBJECT = 'Statistics (STATS)'
-    CLASS_NAME = '100A'
+    COURSE = '100A'
     LECTURE = '1'
-    if (LECTURE and run_playwright(URL, TERM, SUBJECT, CLASS_NAME, LECTURE)):
-        print('Lecture ' + LECTURE + ' of ' + SUBJECT + ' ' + CLASS_NAME + ' is open for enrollment.')
-    elif (run_playwright(URL, TERM, SUBJECT, CLASS_NAME)):
-        print(SUBJECT + ' ' + CLASS_NAME + ' is currently available for enrollment.')
-    else:
-        print(SUBJECT + ' ' + CLASS_NAME + ' is currently unavailable for enrollment.')
+    try:
+        status = run_playwright(URL, TERM, SUBJECT, COURSE, LECTURE)
+        if (LECTURE and status):
+            print('Lecture ' + LECTURE + ' of ' + SUBJECT + ' ' + COURSE + ' is open for enrollment.')
+        elif (status):
+            print(SUBJECT + ' ' + COURSE + ' is open for enrollment.')
+        else:
+            print(SUBJECT + ' ' + COURSE + ' is currently unavailable for enrollment.')
+    except Exception as e:
+        print(f'Enrollment status for {SUBJECT} {COURSE} is unknown due to an error: {e}')
 
 if __name__ == "__main__":
     main()
